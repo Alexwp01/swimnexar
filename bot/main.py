@@ -462,6 +462,14 @@ def fetch_cover_photo(query, is_waterpolo, topic):
     Returns (Image, photo_id). The id is recorded only after a successful post.
     """
     sport = "water polo" if is_waterpolo else "swimming"
+    # Manual photo override: use one specific, pre-approved Pexels photo id.
+    override = os.environ.get("PHOTO_OVERRIDE", "").strip()
+    if override:
+        print(f"📌 Using manual photo override: {override}")
+        r = _http_get(f"https://api.pexels.com/v1/photos/{override}",
+                      headers={"Authorization": PEXELS_KEY}, timeout=20)
+        photo = r.json()
+        return _download(photo), photo["id"]
     used = _load_used_photos()           # oldest → most-recent
     used_set = set(used)
     recent = set(used[-8:])              # last 8 posts — never repeat these back-to-back

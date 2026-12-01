@@ -13,6 +13,10 @@ on:
         description: 'Force a specific topic for this run (optional; blank = auto-pick)'
         type: string
         default: ''
+      photo:
+        description: 'Force a specific Pexels photo id (optional; blank = auto-pick)'
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -57,6 +61,7 @@ jobs:
           NOTION_DATABASE_ID:     ${{ secrets.NOTION_DATABASE_ID }}
           DRY_RUN:                ${{ inputs.dry_run && '1' || '' }}
           TOPIC_OVERRIDE:         ${{ inputs.topic }}
+          PHOTO_OVERRIDE:         ${{ inputs.photo }}
         run: python bot/main.py
 
       - name: Upload preview slides (dry run)
