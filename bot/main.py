@@ -389,12 +389,13 @@ def _photo_fits(photo, topic, sport):
         if sport == "water polo":
             criteria = (
                 f'This photo will be the cover of a youth water polo social post titled "{topic}". '
-                f'Answer YES ONLY if it clearly shows water polo being PLAYED in a pool: a player '
-                f'wearing a water polo cap and/or a water polo ball in play, ideally several players '
-                f'competing (attackers and defenders battling). '
-                f'Answer NO for: a lone lap swimmer, just a leg/arm or body part, diving or starts, '
-                f'an empty pool, lane ropes, horse polo, billiards, open water, or any scene without '
-                f'clear water polo action. No overlaid text or watermarks. Reply with only YES or NO.'
+                f'Answer YES ONLY if it clearly shows HUMAN water polo players actually playing in a '
+                f'pool: a person wearing a water polo cap and/or a person holding/throwing a water '
+                f'polo ball, ideally several players competing (attackers and defenders battling). '
+                f'Answer NO for: any animal (dolphin, etc.), a toy or inflatable, a lone lap swimmer, '
+                f'just a leg/arm or body part, diving or starts, an empty pool, lane ropes, horse '
+                f'polo, billiards, open water, or any scene without clear human water polo action. '
+                f'No overlaid text or watermarks. Reply with only YES or NO.'
             )
         else:
             criteria = (
@@ -405,7 +406,8 @@ def _photo_fits(photo, topic, sport):
                 f'water alone; '
                 f'(2) it genuinely depicts swimming (not billiards, not a hot tub/spa, not a beach '
                 f'or open water leisure scene); '
-                f'(3) no babies/bathtubs, no unrelated objects, no overlaid text or watermarks. '
+                f'(3) a HUMAN swimmer (no animals/dolphins), no babies/bathtubs, no unrelated '
+                f'objects, no overlaid text or watermarks. '
                 f'Otherwise answer NO. Reply with only YES or NO.'
             )
         resp = anthropic_client.messages.create(
