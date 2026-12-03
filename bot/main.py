@@ -711,27 +711,54 @@ def _try_tmpfiles(path):
 _UPLOAD_HOSTS = [_try_catbox, _try_tmpfiles, _try_litterbox]
 
 def _is_auth_error(err):
-    """Detect an expired/invalid Instagram token vs. a per-host media issue."""
-    return (err.get("type") == "OAuthException"
-            or err.get("code") in (190, 102, 10)
-            or "access token" in str(err.get("message", "")).lower())
+    """Detect an expired/invalid Instagram token (not generic media errors)."""
+    msg = str(err.get("message", "")).lower()
+    return (err.get("code") == 190
+            or "access token" in msg
+            or "session has expired" in msg
+            or "session has been invalidated" in msg)
 
 # ── Step 5: Post carousel to Instagram ───────────────────────
-def _create_child_container(base, path, slide_no, total):
-    """Upload one slide and create its IG carousel child container.
+def _host_covers_on_github(images):
+    """Commit the cover images to the repo and return raw.githubusercontent.com URLs.
 
-    Instagram fetches the image from the public URL itself, and some hosts are
-    intermittently un-fetchable by IG (error 9004). So on a media-fetch failure
-    we re-upload to the next host and retry, instead of aborting the whole post.
+    Free temp file-hosts (catbox/uguu/0x0/tmpfiles) are unreliable from GitHub's
+    runners or serve content Instagram can't read. raw.githubusercontent.com is
+    GitHub's own CDN — always up, correct image/jpeg content-type, IG-fetchable.
     """
-    tried = []
-    for host in _UPLOAD_HOSTS:
-        try:
-            url = host(path)
-        except Exception as e:
-            print(f"  Slide {slide_no}/{total}: upload via {host.__name__} failed: {e}")
-            continue
-        print(f"  Slide {slide_no}/{total} → {url} ({host.__name__})")
+    import subprocess, shutil
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    def git(*args):
+        return subprocess.run(["git", "-C", repo, *args], check=True,
+                              capture_output=True, text=True)
+    covers = os.path.join(repo, "bot", "covers")
+    shutil.rmtree(covers, ignore_errors=True)   # keep only the latest post's covers
+    os.makedirs(covers, exist_ok=True)
+    for i, path in enumerate(images):
+        shutil.copy(path, os.path.join(covers, f"slide_{i}.jpg"))
+    git("add", "-A", "bot/covers")
+    git("-c", "user.name=Swimnexar Instagram Bot",
+        "-c", "user.email=bot@swimnexar.com",
+        "commit", "-m", "post: cover images")
+    try:
+        git("pull", "--rebase", "origin", "main")
+    except subprocess.CalledProcessError:
+        pass
+    git("push", "origin", "HEAD:main")
+    sha = git("rev-parse", "HEAD").stdout.strip()
+    remote = git("config", "--get", "remote.origin.url").stdout.strip()
+    slug = remote.split("github.com")[-1].lstrip(":/")
+    if slug.endswith(".git"):
+        slug = slug[:-4]
+    base = f"https://raw.githubusercontent.com/{slug}/{sha}/bot/covers"
+    urls = [f"{base}/slide_{i}.jpg" for i in range(len(images))]
+    print(f"🖼️  Covers hosted at {base}")
+    return urls
+
+def _create_child_container(base, url, slide_no, total, attempts=4):
+    """Create an IG carousel child container from a public image URL (with retries)."""
+    last = None
+    for a in range(attempts):
         r = requests.post(f"{base}/{IG_USER_ID}/media", data={
             "image_url":        url,
             "is_carousel_item": "true",
@@ -739,22 +766,19 @@ def _create_child_container(base, path, slide_no, total):
         })
         data = r.json()
         if "id" in data:
+            print(f"  Slide {slide_no}/{total} ✓")
             return data["id"]
         err = data.get("error", {})
-        # An auth/token error is not the host's fault — trying other hosts is
-        # pointless and hides the real cause. Fail fast with a clear message.
         if _is_auth_error(err):
             raise SystemExit(
                 "❌ Instagram token is invalid or expired: "
                 f"{err.get('message')}\n"
-                "→ Regenerate it with `python3 bot/get_token.py`, then update the "
-                "GitHub secret INSTAGRAM_ACCESS_TOKEN (and INSTAGRAM_USER_ID if changed).")
-        msg = err.get("error_user_msg") or err.get("message") or data
-        print(f"  ⚠️  Instagram rejected {host.__name__}: {msg} — trying next host")
-        tried.append(host.__name__)
-    raise RuntimeError(
-        f"Slide {slide_no}: all upload hosts failed or were unreachable by Instagram "
-        f"(tried: {', '.join(tried) or 'none uploaded'})")
+                "→ Regenerate the token in Meta and update the GitHub secret "
+                "INSTAGRAM_ACCESS_TOKEN.")
+        last = err.get("error_user_msg") or err.get("message") or data
+        print(f"  Slide {slide_no}/{total}: IG couldn't fetch yet ({last}) — retry {a + 1}/{attempts}")
+        time.sleep(6)
+    raise RuntimeError(f"Slide {slide_no}: Instagram could not fetch the cover ({last})")
 
 def verify_token(base="https://graph.instagram.com/v21.0"):
     """Fail fast (before spending API calls) if the IG token is dead."""
@@ -777,11 +801,12 @@ def post_to_instagram(images, caption):
     print("📱 Posting carousel to Instagram...")
     base = "https://graph.instagram.com/v21.0"
 
-    # Upload each slide and create its child container, with per-slide host fallback
-    print("📦 Uploading slides & creating child containers...")
-    total = len(images)
-    child_ids = [_create_child_container(base, path, i + 1, total)
-                 for i, path in enumerate(images)]
+    # Host covers on GitHub's CDN, then create a child container from each URL
+    urls = _host_covers_on_github(images)
+    print("📦 Creating child containers...")
+    total = len(urls)
+    child_ids = [_create_child_container(base, url, i + 1, total)
+                 for i, url in enumerate(urls)]
 
     # Create carousel container
     print("🎠 Creating carousel container...")
