@@ -680,30 +680,35 @@ def _try_litterbox(path):
         return r.text.strip()
     raise RuntimeError(f"litterbox: {r.status_code} {r.text[:100]}")
 
-def _try_uguu(path):
+def _try_catbox(path):
     with open(path, "rb") as f:
         r = requests.post(
-            "https://uguu.se/upload.php",
-            files={"files[]": ("cover.jpg", f, "image/jpeg")},
-            timeout=30,
-        )
-    if r.status_code == 200:
-        return r.json()["files"][0]["url"]
-    raise RuntimeError(f"uguu: {r.status_code} {r.text[:100]}")
-
-def _try_0x0(path):
-    with open(path, "rb") as f:
-        r = requests.post(
-            "https://0x0.st",
-            files={"file": ("cover.jpg", f, "image/jpeg")},
+            "https://catbox.moe/user/api.php",
+            data={"reqtype": "fileupload"},
+            files={"fileToUpload": ("cover.jpg", f, "image/jpeg")},
             headers={"User-Agent": "swimnexar-bot/1.0"},
             timeout=30,
         )
-    if r.status_code == 200 and r.text.strip().startswith("https://"):
+    # catbox sometimes returns a non-200 status with a valid URL body — accept the URL.
+    if r.text.strip().startswith("https://"):
         return r.text.strip()
-    raise RuntimeError(f"0x0.st: {r.status_code} {r.text[:100]}")
+    raise RuntimeError(f"catbox: {r.status_code} {r.text[:100]}")
 
-_UPLOAD_HOSTS = [_try_litterbox, _try_uguu, _try_0x0]
+def _try_tmpfiles(path):
+    with open(path, "rb") as f:
+        r = requests.post(
+            "https://tmpfiles.org/api/v1/upload",
+            files={"file": ("cover.jpg", f, "image/jpeg")},
+            timeout=30,
+        )
+    if r.status_code == 200:
+        url = r.json()["data"]["url"]            # e.g. https://tmpfiles.org/123/cover.jpg
+        # Instagram needs the direct-download URL:
+        return url.replace("tmpfiles.org/", "tmpfiles.org/dl/", 1)
+    raise RuntimeError(f"tmpfiles: {r.status_code} {r.text[:100]}")
+
+# uguu.se and 0x0.st were removed — both went offline/disabled uploads (Dec 2026).
+_UPLOAD_HOSTS = [_try_catbox, _try_tmpfiles, _try_litterbox]
 
 def _is_auth_error(err):
     """Detect an expired/invalid Instagram token vs. a per-host media issue."""
